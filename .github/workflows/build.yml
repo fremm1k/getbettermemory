@@ -1,0 +1,48 @@
+name: Build IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract project
+        run: unzip -q GetMoreRam-ready.zip -d "$RUNNER_TEMP/source"
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Build iOS app
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source/GetMoreRam-main"
+          xcodebuild archive -project GetMoreRam.xcodeproj -scheme GetMoreRam -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/GetMoreRam.xcarchive" CODE_SIGN_IDENTITY='' CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM='' 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/GetMoreRam.xcarchive/Products/Applications/GetMoreRam.app"
+          test -f "$APP/GetMoreRam"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP" "$RUNNER_TEMP/ipa/Payload/GetMoreRam.app"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$RUNNER_TEMP/GetMoreRam-unsigned.ipa" Payload
+          unzip -t "$RUNNER_TEMP/GetMoreRam-unsigned.ipa"
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: GetMoreRam-unsigned-IPA
+          path: ${{ runner.temp }}/GetMoreRam-unsigned.ipa
+          if-no-files-found: error
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GetMoreRam-build-log
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
